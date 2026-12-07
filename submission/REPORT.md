@@ -38,22 +38,31 @@ Với một lượt tra cứu mỗi giao dịch, số replica tối thiểu theo
 
 | engine | `--opt` | build (s) | dung lượng (MB) | RAM (MB) | `--set` rẻ nhất đạt recall ≥ 0,90 | recall | QPS |
 |---|---|---:|---:|---:|---|---:|---:|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| pg-hnsw | mặc định | 73,7 | 371,1 | 884,3 | ef_search=20 | 0,9008 | 2.574,9 |
+| pg-vchordrq | mặc định | 18,3 | 394,3 | 876,9 | probes=10 | 0,9017 | 1.699,0 |
+| qd-int8 | mặc định | 10,1 | 754,0 | 740,4 | ef=32 | 0,9060 | 1.924,9 |
 
-VectorChord so với HNSW (thời gian build và cái giá phải trả): _(điền)_. `halfvec` giảm dung lượng bao nhiêu, và vì sao QPS có thể tăng: _(điền)_
+Nguồn: `results/sweep.csv`, các dòng theo engine và tham số trong bảng. “Rẻ nhất” là giá trị tham số tìm kiếm nhỏ nhất đã thử đạt recall 0,90. Cột dung lượng đo index cho Postgres và dung lượng trên đĩa cho Qdrant. VectorChord build nhanh gấp 4,03 lần HNSW (73,7 / 18,3). Ở hai điểm vừa đạt ngưỡng, index VectorChord lớn hơn 23,2 MB và có QPS thấp hơn; lượt probes=10 ghi nhận một lỗi nên QPS ở điểm này cần được đọc thận trọng. Chưa đo halfvec. Kiểu float16 giảm một nửa số byte của phần tọa độ, giúp nhiều vector nằm trong cache hơn; mức giảm của toàn index còn phụ thuộc chi phí đồ thị. [Đường recall–QPS](../results/pareto.png).
 
-**B2.** Ba lần chạy lại cùng một điểm (cấu hình: _(điền)_): QPS _(điền)_, recall _(điền)_. Khác biệt tối thiểu đáng tin giữa hai cấu hình: _(điền)_
+**B2.** Với `pg-hnsw`, `ef_search=40` và 8 client, ba lần chạy lại đạt 2.044,1 / 2.139,9 / 2.126,2 QPS. Recall@10 đều bằng 0,9535 (`results/sweep.csv`, dòng 8–10). Biên độ giữa lần nhanh nhất và chậm nhất là 95,8 QPS, khoảng 4,6% trung bình ba lượt. Chênh lệch cỡ này có thể do dao động giữa lượt đo. Muốn kết luận hai cấu hình khác nhau về QPS, cần lặp cả hai và kiểm tra chênh lệch có nhất quán hay không.
 
 **B3.** Bảng PaySim (`results/fraud.csv`):
 
 | index | tham số | recall@k | fill | catch@1% | AUC | p99 (ms) |
 |---|---|---:|---:|---:|---:|---:|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| none |  exact | 1.0 | 1.0 | 0.8915 | 0.9796 | 23.895 |
+| hnsw | m=16,ef_construction=64 hnsw.ef_search=5 | 0.4807 | 0.5006 | 0.8665 | 0.9668 | 1.541 |
+| hnsw | m=16,ef_construction=64 hnsw.ef_search=100 | 0.967 | 1.0 | 0.89 | 0.9795 | 2.534 |
+| hnsw | m=4,ef_construction=16 hnsw.ef_search=40 | 0.7197 | 1.0 | 0.781 | 0.9583 | 1.791 |
+| hnsw | m=16,ef_construction=64 hnsw.ef_search=5 | 0.4826 | 0.5002 | 0.8809 | 0.9687 | 1.54 |
+| hnsw | m=4,ef_construction=16 hnsw.ef_search=40 | 0.7667 | 1.0 | 0.8608 | 0.9673 | 2.309 |
+| ivfflat | lists=265 ivfflat.probes=1 | 0.8763 | 1.0 | 0.8915 | 0.9782 | 1.362 |
+| ivfflat | lists=265 ivfflat.probes=2 | 0.9763 | 1.0 | 0.8915 | 0.979 | 2.429 |
 
-- **B3a.** Cấu hình có `fill` < 1, vì sao, có exception không, metric production nào phát hiện: _(điền)_
-- **B3b.** Mức giảm recall so với mức giảm catch@1% ở (i) `ef_search` nhỏ nhất và (ii) m=4, và cơ chế: _(điền)_
-- **B3c.** Exact so với ANN, và lập luận ở quy mô 100 triệu giao dịch: _(điền)_
-- **B3d.** Độ trôi theo tuần và liên hệ với luật độ tươi: _(điền)_
+- **B3a.** Khi yêu cầu 10 hàng xóm nhưng chỉ giữ khoảng 5 ứng viên (`ef_search=5`), HNSW cho fill khoảng 0,50. Truy vấn vẫn trả kết quả. Theo dõi tỷ lệ truy vấn trả dưới k dòng và phân bố fill theo chi nhánh (`results/fraud.csv`, các dòng `ef_search=5`).
+- **B3b.** Exact có recall 1 và catch 0,8915. Với m=16, ef=5, recall chỉ còn 0,4807–0,4826 nhưng catch đạt 0,8665–0,8809 qua hai lần build. Với m=4, ef=40, fill đầy và recall cao hơn (0,7197–0,7667), song catch chỉ đạt 0,7810–0,8608. Hàng xóm bị mất ảnh hưởng khác nhau đến điểm gian lận tùy nhãn và khoảng cách. Mức dao động catch giữa hai build m=4 là 0,0798, nên hai lượt chưa đủ để dự báo chính xác độ giảm. Theo dõi cả recall và catch tại FPR cố định (`results/fraud.csv`, dòng 2–3, 11–12, 20).
+- **B3c.** Exact còn dưới 25 ms ở A2, nhưng chỉ còn 1,105 ms dư địa. Nếu chi phí quét tỷ lệ thuận với kích thước tập nhớ, từ khoảng 70 nghìn lên 100 triệu dòng sẽ đưa p99 từ 23,895 ms lên khoảng 34 giây. Đây là ngoại suy để thiết kế phép thử tải. ANN giảm số ứng viên phải xét, đổi lại cần kiểm tra chất lượng nghiệp vụ ở quy mô mới.
+- **B3d.** Nếu kiểu gian lận thay đổi theo tuần, hàng xóm từ tuần cũ có thể kém đại diện dù recall so với exact vẫn cao. Cần đo catch@1% theo tuần và độ trễ từ khi xác nhận gian lận đến khi tra được hồ sơ mới. Ngưỡng insert lag 2 giây ở phần D chỉ kiểm tra đoạn ghi vào bộ nhớ.
 
 ## Phần C: lọc theo chi nhánh và RLS
 
@@ -101,4 +110,4 @@ Lựa chọn (pgvector trong Postgres sẵn có / Qdrant tách riêng / kết h�
 
 ## Ghi chú dùng AI
 
-Công cụ đã dùng, dùng vào việc gì, phần nào bạn tự kiểm lại bằng số đo: _(điền)_
+Đã dùng OpenAI Codex để chạy các lệnh benchmark trên máy lab, đối chiếu CSV và soạn phần diễn giải. Codex cũng hỗ trợ xử lý lỗi vẽ đồ thị khi thiếu số liệu CPU. Phần học viên đã tự kiểm lại: _(học viên bổ sung sau khi đối chiếu)_.
