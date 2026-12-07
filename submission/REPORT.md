@@ -30,7 +30,9 @@ p99 cho biết ngưỡng thời gian mà khoảng 99% yêu cầu hoàn thành tr
 
 Kiểm tra định luật Little trước đầu gối, ở 4 client: L = 1.573,0 × 2,54 / 1.000 ≈ 4,00. Ở 8 client: L = 2.126,7 × 3,76 / 1.000 ≈ 8,00. Cả hai khớp với conc (results/ramp.csv, dòng 11–12).
 
-Với một lượt tra cứu mỗi giao dịch, số replica tối thiểu theo lượt đo là ⌈2.000 / 2.126,7⌉ = **1** tại điểm 8 client. Con số này chỉ ước tính công suất của bước tra cứu trong phép thử closed-loop, chưa tính dự phòng khi một máy hỏng. Lượt đo lại có 0 lỗi ở cả bảy mức tải; riêng điểm 1 client có p99 cao bất thường (389,96 ms), chưa xác định nguyên nhân. Lượt trước có 0 QPS ở mọi mức tải (results/ramp.csv, dòng 2–8 và 9–15).
+Nếu mỗi giao dịch tra cứu một lần, một replica ở điểm 8 client đủ về số học: 2.000 / 2.126,7 ≈ 94% thông lượng đã đo. Em đề xuất thử **hai replica** chia tải đều, khoảng 1.000 TPS mỗi máy. Nếu một máy hỏng, máy còn lại lại nhận 2.000 TPS. Với tải open-loop, giao dịch tiếp tục đến khi máy đang bận, nên hàng đợi có thể đẩy p99 vượt 25 ms. Cần thử ở 2.000 TPS cả khi đủ máy lẫn khi mất một máy trước khi chốt số replica.
+
+Ở lượt đo lại, p99 tại 1 client là 389,96 ms. Đây là điểm đo đầu tiên nên cache lạnh là một giả thuyết; CSV thiếu số liệu cache và lượt lặp nóng/lạnh để xác nhận. Lượt ramp trước có 0 QPS và số lỗi bằng số client ở cả bảy mức tải. CSV không ghi nguyên nhân lỗi (results/ramp.csv, dòng 2–15).
 
 ## Phần B: index và đánh đổi
 
@@ -117,7 +119,8 @@ Kiểm thử CI cho bốn đường truy cập: (1) yêu cầu mới phải thi�
 
 Đã dùng đủ ba lượt. Cả ba có điểm 0. Lượt tốt nhất theo thứ tự leaderboard là lượt 3: VectorChord, `lists=1200`, `probes=20,epsilon=1.0`, đạt 1.988,0 QPS, recall 0,9009, 0 lỗi, 0 ghost hit, write ratio 0,996, p99 ghi trễ 0,112 s và p99 xoá trễ 0,105 s. Điều kiện duy nhất trượt là p99 đọc **26,41 ms**, cao hơn ngân sách 1,41 ms. Cùng cấu hình đạt 22,17 ms khi diễn tập. Nguồn: [leaderboard, dòng 4](../results/leaderboard.csv), [lượt chính thức](../results/race-2A202603627-pg-vchordrq-20261207-234914.json), [diễn tập](../results/churn-pg-vchordrq-20261207-234621.json).
 
-1. Ở A3, đầu gối HNSW nằm quanh 8 client, nên dùng phép thử có ghi đồng thời ở đúng 16 client để chọn cấu hình (ramp.csv, dòng 12–13).
+1. Trong ramp HNSW, 16 client đã qua đầu gối 8 client: QPS giảm từ 2.126,7 xuống 2.006,3 trong khi p99 tăng từ 8,60 lên 20,62 ms, phù hợp với hiện tượng chờ khi tải tăng (ramp.csv, dòng 12–13). Đây là rủi ro cho race ở 16 client; lượt VectorChord vượt 1,41 ms nhưng không đo riêng thời gian xếp hàng.
+
 2. VectorChord đạt recall 0,9017 tại probes=10 với build mặc định, là cơ sở thử họ index này (sweep.csv, dòng probes=10).
 3. Tăng probes từ 10 lên 20 nâng recall lên 0,9548 nhưng giảm QPS xuống 1.417,8 trên build mặc định; chia lại thành nhiều cụm hơn nhằm giảm số ứng viên mỗi cụm (sweep.csv, hai dòng tương ứng).
 4. B2 đo được biên độ 95,8 QPS cùng cấu hình; cần xem kết quả chính thức của từng lượt thay vì suy điểm từ một lần diễn tập (sweep.csv, dòng 8–10).
@@ -125,18 +128,16 @@ Kiểm thử CI cho bốn đường truy cập: (1) yêu cầu mới phải thi�
 
 ## Phần E: memo kiến trúc cho hội đồng rủi ro (tối đa 1 trang)
 
-**Đề xuất kỹ thuật để xem xét.** Giữ bước tra cứu trong Postgres hiện có, dùng RLS và tiếp tục thử ở chế độ chạy song song, chưa để kết quả chi phối phê duyệt thẻ. Lượt VectorChord tốt nhất đạt 1.988 QPS tại recall 0,9009 nhưng p99 26,41 ms vượt ngân sách 25 ms. Trên PaySim, exact đạt catch@1% 0,8915; lab chưa đo catch của chính cấu hình VectorChord này. Trước khi kích hoạt, cần kiểm đồng thời p99 đầu cuối và catch ở cùng FPR trên dữ liệu đại diện. [Race](../results/leaderboard.csv) · [PaySim](../results/fraud.csv).
+**Quyết định.** Tiếp tục thử Postgres với RLS ở chế độ chạy song song. VectorChord đạt 1.988 QPS và recall 0,9009, nhưng p99 26,41 ms vượt ngân sách 25 ms. Exact trên PaySim đạt catch@1% 0,8915; cần đo catch của VectorChord trước khi dùng để duyệt thẻ. [Race](../results/leaderboard.csv) · [PaySim](../results/fraud.csv).
 
-**Phạm vi từng chi nhánh.** Ở nhánh khoảng 1%, fill tăng từ 0,047 lên 1 khi bật iterative scan dưới RLS. Ràng buộc quyền theo giao dịch và chạy view, hàm bằng quyền người gọi; kiểm tra lại bốn đường rò ở C4 mỗi lần phát hành. Nếu thêm Qdrant, cần một lớp bắt buộc lọc theo danh tính cùng quy trình sao lưu, phục hồi, audit và kiểm thử độc lập. [Đo lọc theo nhánh](../results/branch.csv).
+**Cô lập.** Ở nhánh 1%, bật iterative scan dưới RLS nâng fill từ 0,047 lên 1. Mỗi giao dịch phải đặt lại ngữ cảnh chi nhánh. CI kiểm kết nối dùng lại, quyền của view, hàm và role đặc quyền. Thêm Qdrant sẽ cần cưỡng chế filter ở dịch vụ và vận hành thêm backup, audit. [Phần C](../results/branch.csv).
 
-**Xoá dữ liệu.** Lịch sử giao dịch thuộc nhóm nhạy cảm theo NĐ 356, Điều 4 khoản 1 điểm k và khoản 2. Tra bảng liên kết theo customer_id, xoá toàn bộ vector liên quan rồi xác nhận truy vấn mới không trả ID đã xoá. Lượt chọn có 0 ghost hit và p99 trễ xoá 0,105 s. Đây chỉ là thời gian kỹ thuật sau khi đến lượt xử lý; quy trình còn phải xác minh yêu cầu, xác định phạm vi, xử lý bản sao và phản hồi. NĐ 356, Điều 5 khoản 4 nêu các mốc 2 ngày làm việc để phản hồi và thông thường 20 ngày để thực hiện. VACUUM hoặc optimizer thu hồi dung lượng theo thời gian; cần kiểm soát cả bản sao lưu và phát lại danh sách xoá khi phục hồi. Nếu bộ phận có thẩm quyền xác nhận căn cứ giữ hồ sơ theo Luật 91, Điều 14 và 19, phương án kỹ thuật là cách ly hồ sơ cần giữ và loại vector khỏi luồng tra cứu thông thường. [Số đo xoá](../results/race-2A202603627-pg-vchordrq-20261207-234914.json) · [Phạm vi pháp lý của lab](../docs/LEGAL_NOTES.md).
+**Xoá.** Lịch sử giao dịch là dữ liệu nhạy cảm (NĐ 356, Điều 4). Dùng lineage theo customer_id để xoá mọi vector. Lượt chọn có 0 ghost hit, p99 trễ xoá 0,105 s; thời hạn thực hiện thông thường 20 ngày còn bao gồm xác minh và xử lý bản sao (Điều 5 khoản 4). VACUUM hoặc optimizer thu hồi dung lượng; khi phục hồi backup phải áp lại danh sách xoá trước khi mở tra cứu. Nếu có căn cứ giữ hồ sơ theo Luật 91, Điều 14 và 19, cách ly hồ sơ và rút vector khỏi đường đọc. [Số đo](../results/race-2A202603627-pg-vchordrq-20261207-234914.json).
 
-**Vận hành.** Em giả định dịch vụ phê duyệt thẻ phải chạy 24/7 và ngân hàng không chấp nhận gián đoạn ngoài kế hoạch. Theo giả định đó, em đề xuất cấp độ 3 theo Điều 5 khoản 4 điểm c của TT 09/2020. Nếu hệ thống có dữ liệu của từ 10 triệu khách hàng trở lên, em sẽ đối chiếu tiêu chí cấp độ 4 tại Điều 5 khoản 5 điểm b.
+**Vận hành.** Giả định phê duyệt thẻ chạy 24/7 và không chấp nhận gián đoạn ngoài kế hoạch, em đề xuất cấp 3 (TT 09/2020, Điều 5 khoản 4 điểm c); từ 10 triệu khách hàng, cần xét cấp 4. Vector còn liên kết được với khách qua customer_id nên em đề xuất hạn chế truy cập và mã hoá khi lưu (Điều 4, 8). Lập lịch sao lưu và thử khôi phục, tập trung log, giao người chịu trách nhiệm cho tài khoản dịch vụ (Điều 22, 26, 28). Lab dùng bản năm 2020, chưa xác minh sửa đổi sau đó. [Ghi chú pháp lý](../docs/LEGAL_NOTES.md).
 
-Mỗi vector vẫn liên kết được với khách hàng qua `customer_id` để xử lý yêu cầu xoá. Vì vậy, em coi vector là thông tin cá nhân và đề xuất ngân hàng xếp vector vào nhóm hạn chế tiếp cận, mã hoá khi lưu và chỉ cho phép tra cứu trong đúng chi nhánh (Điều 4 và Điều 8). Với phương án cấp độ 3, em đề xuất lập lịch sao lưu và thử khôi phục theo Điều 22, tập trung log hiệu năng và truy cập theo Điều 26, đồng thời giao người chịu trách nhiệm cho từng tài khoản dịch vụ và giới hạn quyền quản trị theo Điều 28. Các viện dẫn dùng bản năm 2020 trong tài liệu lab. Các sửa đổi sau đó chưa được xác minh. [Ghi chú và nguồn văn bản](../docs/LEGAL_NOTES.md).
-
-**Rollback và giới hạn.** Giữ đường phê duyệt cũ sẵn sàng và dùng cờ cấu hình để tắt tín hiệu vector khi p99 vượt ngân sách hoặc catch giảm. Kiểm tra giao dịch đầu tiên quay về đường cũ và đo thời gian từ khi phát lệnh đến lúc chuyển hết lưu lượng; lab chưa đo thời gian này. PaySim mô phỏng gian lận, Cohere chỉ đại diện độ khó tìm kiếm, và tập 100K nằm trong RAM. Tải closed-loop chờ phản hồi trước khi gửi tiếp nên có thể đánh giá thấp đuôi độ trễ lúc giao dịch đến dồn dập.
+**Rollback.** Nếu catch giảm hoặc p99 vượt ngưỡng, tắt tín hiệu vector bằng cờ cấu hình và chuyển về đường phê duyệt cũ. Thời gian chuyển hết lưu lượng cần được đo khi diễn tập. PaySim là mô phỏng, Cohere chỉ đại diện độ khó, 100K vector vừa RAM và tải closed-loop có thể đánh giá thấp p99 lúc giao dịch đến dồn.
 
 ## Ghi chú dùng AI
 
-Đã dùng OpenAI Codex để chạy các lệnh benchmark trên máy lab, đối chiếu CSV và soạn phần diễn giải. Codex cũng hỗ trợ xử lý lỗi vẽ đồ thị khi thiếu số liệu CPU. Phần học viên đã tự kiểm lại: _(học viên bổ sung sau khi đối chiếu)_.
+OpenAI Codex hỗ trợ chạy benchmark, đối chiếu CSV, xử lý lỗi vẽ đồ thị và biên tập báo cáo. Claude hỗ trợ giải thích khái niệm và rà soát bài.
