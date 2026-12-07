@@ -2,7 +2,7 @@
 
 Họ tên: Mai Đăng Khương · MSSV: 2A202603627 · Mã học viên (`--team`): 2A202603627
 
-Máy đo: CPU _(điền)_, số lõi 12, RAM 16GB, hệ điều hành _(điền)_, compose dùng (`compose.yaml` hay thêm `compose.small.yaml`): _(điền)_
+Máy đo: Intel Core i7-9750H, 6 lõi vật lý / 12 luồng, RAM 16 GB, Windows build 26200. Docker dùng `compose.yaml`; PostgreSQL được ghim vào CPU logic 0–3.
 
 Quy ước: mọi con số phải có trong `results/`. Ghi đường dẫn tệp và dòng (hoặc tham số) sau mỗi số. 3–5 trang, memo Phần E tối đa 1 trang.
 
@@ -115,16 +115,13 @@ Kiểm thử CI cho bốn đường truy cập: (1) yêu cầu mới phải thi�
 
 ## Phần D: cuộc đua giờ cao điểm
 
-Dòng leaderboard tốt nhất (`results/leaderboard.csv`) và `results/race-*.json` tương ứng: _(điền)_
+Đã dùng đủ ba lượt. Cả ba có điểm 0. Lượt tốt nhất theo thứ tự leaderboard là lượt 3: VectorChord, `lists=1200`, `probes=20,epsilon=1.0`, đạt 1.988,0 QPS, recall 0,9009, 0 lỗi, 0 ghost hit, write ratio 0,996, p99 ghi trễ 0,112 s và p99 xoá trễ 0,105 s. Điều kiện duy nhất trượt là p99 đọc **26,41 ms**, cao hơn ngân sách 1,41 ms. Cùng cấu hình đạt 22,17 ms khi diễn tập. Nguồn: [leaderboard, dòng 4](../results/leaderboard.csv), [lượt chính thức](../results/race-2A202603627-pg-vchordrq-20261207-234914.json), [diễn tập](../results/churn-pg-vchordrq-20261207-234621.json).
 
-`insert_lag_p99_s`: _(điền)_ · `erasure_lag_p99_s`: _(điền)_ · `write_ratio`: _(điền)_
-
-Năm câu giải thích, mỗi câu dẫn số đo Phần A–C:
-1. _(điền)_
-2. _(điền)_
-3. _(điền)_
-4. _(điền)_
-5. _(điền)_
+1. Ở A3, đầu gối HNSW nằm quanh 8 client, nên dùng phép thử có ghi đồng thời ở đúng 16 client để chọn cấu hình (ramp.csv, dòng 12–13).
+2. VectorChord đạt recall 0,9017 tại probes=10 với build mặc định, là cơ sở thử họ index này (sweep.csv, dòng probes=10).
+3. Tăng probes từ 10 lên 20 nâng recall lên 0,9548 nhưng giảm QPS xuống 1.417,8 trên build mặc định; chia lại thành nhiều cụm hơn nhằm giảm số ứng viên mỗi cụm (sweep.csv, hai dòng tương ứng).
+4. B2 đo được biên độ 95,8 QPS cùng cấu hình; cần xem kết quả chính thức của từng lượt thay vì suy điểm từ một lần diễn tập (sweep.csv, dòng 8–10).
+5. Ở chi nhánh khoảng 1%, RLS thường chỉ đạt fill 0,047 trong khi RLS iterative đạt 1,0; vì thế việc chọn Postgres vẫn cần kiểm tra đường lọc riêng với tải thực (branch.csv, branch=18).
 
 ## Phần E: memo kiến trúc cho hội đồng rủi ro (tối đa 1 trang)
 
