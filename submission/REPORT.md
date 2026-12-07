@@ -70,19 +70,48 @@ Bảng Phần C (`results/branch.csv`):
 
 | chi nhánh (tỉ lệ) | chế độ | fill | recall | p99 (ms) | `foreign_rows` | `plan` |
 |---|---|---:|---:|---:|---:|---|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| 1 (9.78%) | post-filter | 0.395 | 0.378 | 2.963 | 0 | HNSW index scan |
+| 1 (9.78%) | iterative-strict | 1.0 | 0.9383 | 2.318 | 0 | HNSW index scan |
+| 1 (9.78%) | iterative-relaxed | 1.0 | 0.945 | 2.561 | 0 | HNSW index scan |
+| 1 (9.78%) | exact-btree | 1.0 | 1.0 | 22.006 | 0 | btree bitmap + sort |
+| 1 (9.78%) | rls | 0.395 | 0.378 | 6.894 | 0 | HNSW index scan |
+| 1 (9.78%) | rls-iterative | 1.0 | 0.9383 | 4.932 | 0 | HNSW index scan |
+| 1 (9.78%) | qdrant | 1.0 | 0.9967 | 7.487 | 0 | qdrant filtered HNSW |
+| 18 (1.04%) | post-filter | 0.047 | 0.0463 | 2.124 | 0 | HNSW index scan |
+| 18 (1.04%) | iterative-strict | 1.0 | 0.924 | 17.365 | 0 | HNSW index scan |
+| 18 (1.04%) | iterative-relaxed | 1.0 | 0.956 | 6.585 | 0 | HNSW index scan |
+| 18 (1.04%) | exact-btree | 1.0 | 1.0 | 5.509 | 0 | btree bitmap + sort |
+| 18 (1.04%) | rls | 0.047 | 0.0463 | 7.362 | 0 | HNSW index scan |
+| 18 (1.04%) | rls-iterative | 1.0 | 0.924 | 15.231 | 0 | HNSW index scan |
+| 18 (1.04%) | qdrant | 1.0 | 1.0 | 4.767 | 0 | qdrant payload-index scan (exact) |
+| 95 (0.2%) | post-filter | 1.0 | 1.0 | 3.622 | 0 | btree bitmap + sort |
+| 95 (0.2%) | iterative-strict | 1.0 | 1.0 | 3.013 | 0 | btree bitmap + sort |
+| 95 (0.2%) | iterative-relaxed | 1.0 | 1.0 | 2.113 | 0 | btree bitmap + sort |
+| 95 (0.2%) | exact-btree | 1.0 | 1.0 | 1.963 | 0 | btree bitmap + sort |
+| 95 (0.2%) | rls | 1.0 | 1.0 | 8.758 | 0 | btree bitmap + sort |
+| 95 (0.2%) | rls-iterative | 1.0 | 1.0 | 4.834 | 0 | btree bitmap + sort |
+| 95 (0.2%) | qdrant | 1.0 | 1.0 | 3.948 | 0 | qdrant payload-index scan (exact) |
 
-- **C1.** Fill kỳ vọng tính tay (`ef_search` × tỉ lệ chi nhánh) so với số đo, và vì sao kiểm thử "0 dòng lạ" chưa đủ: _(điền)_
-- **C2.** Đường planner chọn ở chi nhánh nhỏ nhất, chi phí exact-btree ở chi nhánh 10%, luật chọn đường theo kích thước chi nhánh: _(điền)_
-- **C3.** `iterative-strict` so với `iterative-relaxed`, và vì sao phải sắp xếp lại bên ngoài: _(điền)_
-- **C4.** Kết quả `leak` (`results/leak-*.json`):
+**C1.** Với k=10 và 40 ứng viên phân bố đều, fill dự kiến là 40 × tỷ lệ chi nhánh / 10. Ở nhánh 9,78% và 1,04%, kỳ vọng khoảng 0,391 và 0,041, gần với số đo post-filter và RLS trong bảng. Giao dịch viên ở nhánh 1% nhận trung bình chưa tới một kết quả dù yêu cầu mười. Ở nhánh 0,20%, dự báo 0,008 chỉ áp dụng nếu quét HNSW; planner thực tế dùng btree nên fill đạt 1. Cần kiểm cả số dòng ngoài nhánh và số kết quả trả về.
 
-| phép thử | số dòng thấy | dòng chi nhánh khác | ý nghĩa |
+**C2–C3.** Với tập sau lọc nhỏ, btree giới hạn phạm vi trước khi tính khoảng cách chính xác; recall đạt 1. Ở nhánh lớn, exact-btree tốn 22,01 ms p99 trong khi iterative-strict đạt 2,32 ms. Chọn đường theo số bản ghi sau lọc rồi kiểm lại bằng EXPLAIN và số đo tải. Strict giữ thứ tự khoảng cách trong quá trình quét. Relaxed cho phép kết quả lệch thứ tự để tiếp tục tìm ứng viên; cần sắp xếp lại tập kết quả trước khi sử dụng thứ hạng. Ở nhánh 1%, relaxed đạt recall 0,956 và p99 6,58 ms so với 0,924 và 17,36 ms của strict (results/branch.csv, hai dòng iterative của branch=18).
+
+**C4.** Kết quả kiểm quyền trong leak-20261207-222850.json.
+
+| Phép thử | Số dòng thấy | Dòng ngoài nhánh | Ý nghĩa |
 |---|---:|---:|---|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| analyst + SET LOCAL branch | 1864 | 0 | đường an toàn |
+| analyst, quên đặt branch | 0 | 0 | fail-closed: không có ngữ cảnh -> 0 dòng |
+| pool: request trước SET (session), request sau quên | 17605 | 17605 | rò chéo chi nhánh: ngữ cảnh của request trước còn trên connection |
+| view của superuser (security_invoker=false) | 180000 | 178136 | view chạy bằng quyền owner -> bỏ qua RLS |
+| view security_invoker=true | 1864 | 0 | sửa: view chạy bằng quyền người gọi |
+| hàm SECURITY DEFINER (top-k) | 10 | 8 | hàm chạy bằng quyền owner -> top-k toàn ngân hàng |
+| hàm SECURITY INVOKER (top-k) | 2 | 0 | sửa: mặc định INVOKER |
+| role BYPASSRLS (etl_job) | 180000 | 178136 | đúng thiết kế cho ETL, nhưng phải nằm trong danh sách audit |
 
-  Cách sửa và kiểm thử CI cho từng đường lách trong bốn đường ở docs/GUIDE.md mục 2.4: _(điền)_
-- **C5.** Cơ chế bắt buộc filter `branch_id` cho Qdrant và cái giá của nó: _(điền)_
+Kiểm thử CI cho bốn đường truy cập: (1) yêu cầu mới phải thiết lập ngữ cảnh theo transaction, tái sử dụng kết nối rồi kiểm yêu cầu thiếu ngữ cảnh thấy 0 dòng; (2) view phục vụ người dùng chạy theo quyền người gọi, kiểm mọi dòng thuộc đúng nhánh; (3) hàm tra cứu dùng quyền người gọi, kiểm cả số dòng ngoài nhánh và fill; (4) tách tài khoản ETL đặc quyền, kiểm danh sách role được phép bỏ qua RLS và chặn tài khoản ứng dụng nhận các quyền đó.
+
+**C5.** Qdrant quét exact ở hai nhánh nhỏ (358 và 1.864 điểm), và dùng HNSW có lọc ở nhánh lớn (17.605 điểm); ngưỡng ước lượng khoảng 2.560 vector (results/branch.csv, mode=qdrant). Một phương án là chỉ cho dịch vụ tra cứu kết nối Qdrant. Dịch vụ lấy chi nhánh từ danh tính đã xác thực, bắt buộc gắn filter cho mọi đường đọc và từ chối yêu cầu thiếu ngữ cảnh. Đội vận hành phải quản lý lớp dịch vụ này và kiểm thử mỗi đường đọc khi phát hành.
 
 ## Phần D: cuộc đua giờ cao điểm
 
