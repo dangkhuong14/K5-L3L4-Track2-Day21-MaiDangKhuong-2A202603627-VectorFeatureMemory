@@ -125,14 +125,17 @@ Kiểm thử CI cho bốn đường truy cập: (1) yêu cầu mới phải thi�
 
 ## Phần E: memo kiến trúc cho hội đồng rủi ro (tối đa 1 trang)
 
-Lựa chọn (pgvector trong Postgres sẵn có / Qdrant tách riêng / kết hợp): _(điền)_
+**Đề xuất kỹ thuật để xem xét.** Giữ bước tra cứu trong Postgres hiện có, dùng RLS và tiếp tục thử ở chế độ chạy song song, chưa để kết quả chi phối phê duyệt thẻ. Lượt VectorChord tốt nhất đạt 1.988 QPS tại recall 0,9009 nhưng p99 26,41 ms vượt ngân sách 25 ms. Trên PaySim, exact đạt catch@1% 0,8915; lab chưa đo catch của chính cấu hình VectorChord này. Trước khi kích hoạt, cần kiểm đồng thời p99 đầu cuối và catch ở cùng FPR trên dữ liệu đại diện. [Race](../results/leaderboard.csv) · [PaySim](../results/fraud.csv).
 
-1. **Số đo** (p99, QPS tại recall ≥ 0,90, catch@1% ở cấu hình chọn, fill ở chi nhánh 1%): _(điền)_
-2. **Cô lập chi nhánh** (cơ chế, đường rò đã kiểm thử, rủi ro còn lại): _(điền)_
-3. **Dữ liệu nhạy cảm và quyền xoá** (dẫn đúng điều, khoản; cơ chế xoá theo `customer_id`; `erasure_lag_p99_s` so với thời hạn; VACUUM và optimizer; khi nào được giữ lại hồ sơ và vector nằm ở đâu): _(điền)_
-4. **Vận hành theo TT 09/2020** (cấp độ hệ thống, loại thông tin và mã hoá khi lưu, sao lưu và khôi phục, log, tài khoản dịch vụ; thêm một hệ thống thì phải làm thêm gì): _(điền)_
-5. **Rollback** (cách quay lại và thời gian): _(điền)_
-6. **Giới hạn của bằng chứng**: _(điền)_
+**Phạm vi từng chi nhánh.** Ở nhánh khoảng 1%, fill tăng từ 0,047 lên 1 khi bật iterative scan dưới RLS. Ràng buộc quyền theo giao dịch và chạy view, hàm bằng quyền người gọi; kiểm tra lại bốn đường rò ở C4 mỗi lần phát hành. Nếu thêm Qdrant, cần một lớp bắt buộc lọc theo danh tính cùng quy trình sao lưu, phục hồi, audit và kiểm thử độc lập. [Đo lọc theo nhánh](../results/branch.csv).
+
+**Xoá dữ liệu.** Lịch sử giao dịch thuộc nhóm nhạy cảm theo NĐ 356, Điều 4 khoản 1 điểm k và khoản 2. Tra bảng liên kết theo customer_id, xoá toàn bộ vector liên quan rồi xác nhận truy vấn mới không trả ID đã xoá. Lượt chọn có 0 ghost hit và p99 trễ xoá 0,105 s. Đây chỉ là thời gian kỹ thuật sau khi đến lượt xử lý; quy trình còn phải xác minh yêu cầu, xác định phạm vi, xử lý bản sao và phản hồi. NĐ 356, Điều 5 khoản 4 nêu các mốc 2 ngày làm việc để phản hồi và thông thường 20 ngày để thực hiện. VACUUM hoặc optimizer thu hồi dung lượng theo thời gian; cần kiểm soát cả bản sao lưu và phát lại danh sách xoá khi phục hồi. Nếu bộ phận có thẩm quyền xác nhận căn cứ giữ hồ sơ theo Luật 91, Điều 14 và 19, phương án kỹ thuật là cách ly hồ sơ cần giữ và loại vector khỏi luồng tra cứu thông thường. [Số đo xoá](../results/race-2A202603627-pg-vchordrq-20261207-234914.json) · [Phạm vi pháp lý của lab](../docs/LEGAL_NOTES.md).
+
+**Vận hành.** Em giả định dịch vụ phê duyệt thẻ phải chạy 24/7 và ngân hàng không chấp nhận gián đoạn ngoài kế hoạch. Theo giả định đó, em đề xuất cấp độ 3 theo Điều 5 khoản 4 điểm c của TT 09/2020. Nếu hệ thống có dữ liệu của từ 10 triệu khách hàng trở lên, em sẽ đối chiếu tiêu chí cấp độ 4 tại Điều 5 khoản 5 điểm b.
+
+Mỗi vector vẫn liên kết được với khách hàng qua `customer_id` để xử lý yêu cầu xoá. Vì vậy, em coi vector là thông tin cá nhân và đề xuất ngân hàng xếp vector vào nhóm hạn chế tiếp cận, mã hoá khi lưu và chỉ cho phép tra cứu trong đúng chi nhánh (Điều 4 và Điều 8). Với phương án cấp độ 3, em đề xuất lập lịch sao lưu và thử khôi phục theo Điều 22, tập trung log hiệu năng và truy cập theo Điều 26, đồng thời giao người chịu trách nhiệm cho từng tài khoản dịch vụ và giới hạn quyền quản trị theo Điều 28. Các viện dẫn dùng bản năm 2020 trong tài liệu lab. Các sửa đổi sau đó chưa được xác minh. [Ghi chú và nguồn văn bản](../docs/LEGAL_NOTES.md).
+
+**Rollback và giới hạn.** Giữ đường phê duyệt cũ sẵn sàng và dùng cờ cấu hình để tắt tín hiệu vector khi p99 vượt ngân sách hoặc catch giảm. Kiểm tra giao dịch đầu tiên quay về đường cũ và đo thời gian từ khi phát lệnh đến lúc chuyển hết lưu lượng; lab chưa đo thời gian này. PaySim mô phỏng gian lận, Cohere chỉ đại diện độ khó tìm kiếm, và tập 100K nằm trong RAM. Tải closed-loop chờ phản hồi trước khi gửi tiếp nên có thể đánh giá thấp đuôi độ trễ lúc giao dịch đến dồn dập.
 
 ## Ghi chú dùng AI
 
