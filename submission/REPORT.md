@@ -1,8 +1,8 @@
 # Báo cáo Lab 21: tra giao dịch tương tự trong luồng phê duyệt thẻ
 
-Họ tên: _(điền)_ · MSSV: _(điền)_ · Mã học viên (`--team`): _(điền)_
+Họ tên: Mai Đăng Khương · MSSV: 2A202603627 · Mã học viên (`--team`): 2A202603627
 
-Máy đo: CPU _(điền)_, số lõi _(điền)_, RAM _(điền)_, hệ điều hành _(điền)_, compose dùng (`compose.yaml` hay thêm `compose.small.yaml`): _(điền)_
+Máy đo: CPU _(điền)_, số lõi 12, RAM 16GB, hệ điều hành _(điền)_, compose dùng (`compose.yaml` hay thêm `compose.small.yaml`): _(điền)_
 
 Quy ước: mọi con số phải có trong `results/`. Ghi đường dẫn tệp và dòng (hoặc tham số) sau mỗi số. 3–5 trang, memo Phần E tối đa 1 trang.
 
@@ -12,14 +12,25 @@ Quy ước: mọi con số phải có trong `results/`. Ghi đường dẫn tệ
 
 | Bước trong luồng phê duyệt | Ước lượng (ms) | Lý do |
 |---|---:|---|
-| _(điền)_ | _(điền)_ | _(điền)_ |
-| Tra vector | ≤ 25 (p99) | _(điền)_ |
+| Tra vector | ≤ 25 (p99) | Theo SLO của đề bài. |
+| Mạng và cổng thanh toán | 20 | Dành cho truyền yêu cầu và trả quyết định. |
+| Kiểm tra yêu cầu và chuẩn bị đặc trưng | 10 | Đọc các trường giao dịch và tạo đầu vào cho mô hình. |
+| Áp dụng quy tắc phê duyệt | 10 | Kiểm tra hạn mức và các điều kiện chặn. |
+| Chấm điểm mô hình | 20 | Kết hợp đặc trưng giao dịch với kết quả tra cứu để tính điểm. |
+| Ghi nhận quyết định | 5 | Ghi sự kiện phục vụ đối soát. |
+| Dự phòng | 10 | Hấp thụ dao động thời gian xử lý và chờ hàng đợi. |
 
-Vì sao SLO đặt trên p99 chứ không phải trung bình: _(điền)_
+Đây là phương án phân bổ ước lượng theo yêu cầu A1. Các bước ngoài tra cứu dùng 65 ms, dự phòng 10 ms, nên còn 25 ms cho tra vector trong tổng ngân sách 100 ms.
 
-**A2.** p50 và p99 của exact search trên PaySim (`results/fraud.csv`, dòng `index=none`): _(điền)_. Có cần ANN ở quy mô này không, và từ quy mô nào thì bắt buộc: _(điền)_
+p99 cho biết ngưỡng thời gian mà khoảng 99% yêu cầu hoàn thành trong đó. Một số giao dịch chậm có thể vượt ngân sách dù độ trễ trung bình vẫn thấp. Cần đo p99 đầu cuối để kiểm tra ngân sách toàn luồng.
 
-**A3.** Đầu gối trong `results/ramp.csv` và `results/ramp.png`: _(điền)_. Kiểm `L=X*R` so với `conc`: _(điền)_. Số replica cho 2 000 TPS giờ cao điểm, kèm cách tính: _(điền)_
+**A2.** Exact search trên PaySim có p50 **14,757 ms** và p99 **23,895 ms** (`results/fraud.csv`, dòng 2, `index=none, setting=exact`). Trong lần đo này, p99 thấp hơn ngân sách tra vector 25 ms đúng 1,105 ms. Exact đáp ứng tiêu chí độ trễ ở điều kiện đã đo. Nếu p99 tăng tuyến tính theo số dòng và các điều kiện khác giữ nguyên, ngưỡng 25 ms tương ứng khoảng 70.000 × 25 / 23,895 ≈ 73.200 dòng (quy mô gần đúng theo docs/LAB.md, mục A2). Đây là mốc ước lượng để thử ANN; cần đo lại ở nhiều kích thước để xác nhận.
+
+**A3.** Điểm gối quan sát được ở khoảng 8 client. Từ 4 lên 8 client, thông lượng tăng từ 1.573,0 lên 2.126,7 QPS, p99 ở mức 8 client là 8,60 ms. Tăng lên 16, 32 và 64 client, thông lượng quanh 2.000–2.100 QPS trong khi p99 tăng lần lượt lên 20,62, 31,96 và 79,31 ms. Mức 32 client là điểm đầu tiên sau đầu gối vượt SLO (results/ramp.csv, dòng 11–15; xem [đồ thị](../results/ramp.png)).
+
+Kiểm tra định luật Little trước đầu gối, ở 4 client: L = 1.573,0 × 2,54 / 1.000 ≈ 4,00. Ở 8 client: L = 2.126,7 × 3,76 / 1.000 ≈ 8,00. Cả hai khớp với conc (results/ramp.csv, dòng 11–12).
+
+Với một lượt tra cứu mỗi giao dịch, số replica tối thiểu theo lượt đo là ⌈2.000 / 2.126,7⌉ = **1** tại điểm 8 client. Con số này chỉ ước tính công suất của bước tra cứu trong phép thử closed-loop, chưa tính dự phòng khi một máy hỏng. Lượt đo lại có 0 lỗi ở cả bảy mức tải; riêng điểm 1 client có p99 cao bất thường (389,96 ms), chưa xác định nguyên nhân. Lượt trước có 0 QPS ở mọi mức tải (results/ramp.csv, dòng 2–8 và 9–15).
 
 ## Phần B: index và đánh đổi
 
